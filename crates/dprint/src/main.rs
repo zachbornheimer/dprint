@@ -42,7 +42,22 @@ fn main() {
     .unwrap();
   rt.block_on(async move {
     match run().await {
-      Ok(_) => {}
+      Ok(_) => {
+        // Nothing durable is left to do: the incremental cache, the written
+        // files and every diagnostic were finished inside `run()`. Unwinding
+        // here costs more than the formatting did — dropping the loaded wasm
+        // modules and the wasmtime engine took 435 ms of a 570 ms single-file
+        // run with the twelve-plugin profile config, and the cost grows with
+        // the number of modules loaded. The OS reclaims all of it at exit, so
+        // exit without unwinding once the output is flushed.
+        // `DPRINT_NO_FAST_EXIT=1` keeps the slow path for benchmarking.
+        if std::env::var_os("DPRINT_NO_FAST_EXIT").is_none() {
+          use std::io::Write;
+          let _ = std::io::stdout().flush();
+          let _ = std::io::stderr().flush();
+          std::process::exit(0);
+        }
+      }
       Err((err, log_level)) => {
         if log_level != LogLevel::Silent {
           let result = format!("{:#}", err.inner);
